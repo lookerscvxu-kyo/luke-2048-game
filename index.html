@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>2048</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#faf8ef;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100dvh;touch-action:none;user-select:none}
+h1{font-size:2.5rem;color:#776e65;margin-bottom:.2em}
+.info{display:flex;gap:.5em;margin-bottom:.8em}
+.score-box{background:#bbada0;color:#fff;border-radius:6px;padding:.3em 1em;text-align:center;min-width:5em}
+.score-box span{display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:1px}
+.score-box b{font-size:1.3rem}
+#board{position:relative;background:#bbada0;border-radius:8px;padding:8px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:min(88vw,420px);height:min(88vw,420px)}
+.cell{background:rgba(238,228,218,.35);border-radius:6px}
+.tile{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:6px;font-weight:700;transition:top .12s,left .12s;animation:pop .15s}
+@keyframes pop{0%{transform:scale(0)}50%{transform:scale(1.1)}100%{transform:scale(1)}}
+.btn-row{margin-top:.8em;display:flex;gap:.5em}
+button{background:#8f7a66;color:#fff;border:none;border-radius:6px;padding:.5em 1.2em;font-size:1rem;cursor:pointer}
+button:active{opacity:.8}
+.over{position:absolute;inset:0;background:rgba(238,228,218,.7);border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:1.8rem;color:#776e65;font-weight:700;z-index:10}
+</style>
+</head>
+<body>
+<h1>2048</h1>
+<div class="info">
+  <div class="score-box"><span>Score</span><b id="sc">0</b></div>
+  <div class="score-box"><span>Best</span><b id="best">0</b></div>
+</div>
+<div id="board"></div>
+<div class="btn-row"><button onclick="init()">New Game</button></div>
+
+<script>
+const N=4,board=document.getElementById('board');
+let grid,score,best=+localStorage.getItem('best2048')||0,busy=false;
+document.getElementById('best').textContent=best;
+
+const COLORS={
+  2:'#eee4da',4:'#ede0c8',8:'#f2b179',16:'#f59563',32:'#f67c5f',
+  64:'#f65e3b',128:'#edcf72',256:'#edcc61',512:'#edc850',
+  1024:'#edc53f',2048:'#edc22e',4096:'#3c3a32',8192:'#3c3a32'
+};
+const DARK=v=>v>=8;
+
+function cellSize(){return(board.clientWidth-8*5)/4}
+function pos(r,c){const s=cellSize(),g=8;return{top:g+r*(s+g),left:g+c*(s+g),size:s}}
+
+function drawTiles(){
+  board.querySelectorAll('.tile,.over').forEach(e=>e.remove());
+  const s=cellSize();
+  for(let r=0;r<N;r++)for(let c=0;c<N;c++){
+    const v=grid[r][c];if(!v)continue;
+    const t=document.createElement('div');
+    t.className='tile';
+    const p=pos(r,c);
+    Object.assign(t.style,{top:p.top+'px',left:p.left+'px',width:s+'px',height:s+'px',
+      background:COLORS[v]||'#3c3a32',color:DARK(v)?'#f9f6f2':'#776e65',
+      fontSize:(v>999?s*.28:v>99?s*.35:s*.45)+'px'});
+    t.textContent=v;
+    board.appendChild(t);
+  }
+  document.getElementById('sc').textContent=score;
+  if(score>best){best=score;localStorage.setItem('best2048',best);document.getElementById('best').textContent=best}
+}
+
+function empty(){const e=[];for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(!grid[r][c])e.push([r,c]);return e}
+function spawn(){const e=empty();if(!e.length)return;const[r,c]=e[Math.random()*e.length|0];grid[r][c]=Math.random()<.9?2:4}
+
+function slide(row){
+  let a=row.filter(v=>v);
+  for(let i=0;i<a.length-1;i++){
+    if(a[i]===a[i+1]){a[i]*=2;score+=a[i];a.splice(i+1,1)}
+  }
+  while(a.length<N)a.push(0);
+  return{row:a,changed:row.some((v,i)=>v!==a[i])}
+}
+
+function move(dir){
+  if(busy)return;
+  let changed=false;
+  const g=grid.map(r=>[...r]);
+  if(dir===0){for(let c=0;c<N;c++){const col=[g[0][c],g[1][c],g[2][c],g[3][c]];const s=slide(col);if(s.changed){changed=true;for(let r=0;r<N;r++)g[r][c]=s.row[r]}}}
+  if(dir===1){for(let c=0;c<N;c++){const col=[g[3][c],g[2][c],g[1][c],g[0][c]];const s=slide(col);if(s.changed){changed=true;for(let r=0;r<N;r++)g[r][c]=s.row[3-r]}}}
+  if(dir===2){for(let r=0;r<N;r++){const s=slide([...g[r]]);if(s.changed){changed=true;g[r]=s.row}}}
+  if(dir===3){for(let r=0;r<N;r++){const s=slide([...g[r]].reverse());if(s.changed){changed=true;g[r]=s.row.reverse()}}}
+  if(!changed)return;
+  grid=g;spawn();busy=true;drawTiles();
+  setTimeout(()=>{busy=false;if(isOver())showOver()},150);
+}
+
+function isOver(){
+  for(let r=0;r<N;r++)for(let c=0;c<N;c++){
+    if(!grid[r][c])return false;
+    if(c<N-1&&grid[r][c]===grid[r][c+1])return false;
+    if(r<N-1&&grid[r][c]===grid[r+1][c])return false;
+  }
+  return true;
+}
+function showOver(){
+  const d=document.createElement('div');d.className='over';
+  d.innerHTML='Game Over!<button onclick="init()" style="margin-top:.5em;font-size:1rem">Try Again</button>';
+  board.appendChild(d);
+}
+
+function init(){
+  grid=Array.from({length:N},()=>Array(N).fill(0));score=0;
+  spawn();spawn();drawTiles();
+}
+
+document.addEventListener('keydown',e=>{
+  const m={ArrowUp:0,ArrowDown:1,ArrowLeft:2,ArrowRight:3};
+  if(m[e.key]!==undefined){e.preventDefault();move(m[e.key])}
+});
+let sx,sy;
+board.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY});
+board.addEventListener('touchend',e=>{
+  const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
+  if(Math.max(Math.abs(dx),Math.abs(dy))<30)return;
+  if(Math.abs(dx)>Math.abs(dy))move(dx>0?3:2);else move(dy>0?1:0);
+});
+
+for(let i=0;i<N*N;i++){const d=document.createElement('div');d.className='cell';board.appendChild(d)}
+init();
+</script>
+</body>
+</html>
